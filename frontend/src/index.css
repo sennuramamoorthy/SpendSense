@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-slate-50 text-slate-800 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  /* tabular numerics globally for finance UIs */
+  .tnum { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  .card {
+    @apply bg-white border border-slate-200/80 rounded-lg shadow-sm;
+  }
+  .card-pad { @apply p-4; }
+  .label { @apply text-[11px] font-semibold uppercase tracking-wider text-slate-500; }
+  .kbd {
+    @apply inline-flex items-center px-1.5 py-0.5 rounded border border-slate-300 bg-white
+           text-[10px] font-mono text-slate-600 shadow-sm;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium;
+  }
+  .btn-primary {
+    @apply inline-flex items-center gap-2 px-3 py-2 rounded-md bg-accent-600 text-white text-sm font-medium
+           hover:bg-accent-500 active:bg-ink-700 disabled:opacity-50 disabled:cursor-not-allowed
+           shadow-sm transition;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium text-slate-700
+           hover:bg-slate-100 transition;
+  }
+  .btn-outline {
+    @apply inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-slate-300 bg-white
+           text-sm font-medium text-slate-700 hover:bg-slate-50 transition;
+  }
+  .tab {
+    @apply px-3 py-2 text-sm font-medium text-slate-500 border-b-2 border-transparent
+           hover:text-slate-800 cursor-pointer;
+  }
+  .tab-active {
+    @apply text-ink-900 border-accent-600;
+  }
+}
+
+/* Custom scrollbar — finance apps care about density */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+::-webkit-scrollbar-track { background: transparent; }

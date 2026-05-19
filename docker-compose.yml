@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: spendsense-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-spendsense}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-spendsense}
+      POSTGRES_DB: ${POSTGRES_DB:-spendsense}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-spendsense} -d ${POSTGRES_DB:-spendsense}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    container_name: spendsense-backend
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-spendsense}:${POSTGRES_PASSWORD:-spendsense}@postgres:5432/${POSTGRES_DB:-spendsense}
+      LLM_BASE_URL: http://host.docker.internal:11434/v1
+      LLM_API_KEY: ollama
+      LLM_MODEL: ${LLM_MODEL:-gemma4:e2b}
+      AUTO_SEED: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: spendsense-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
