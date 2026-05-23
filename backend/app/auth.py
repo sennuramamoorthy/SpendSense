@@ -1,8 +1,4 @@
-"""Banker authentication: bcrypt password hashing + JWT bearer tokens.
-
-For v0 we sign tokens with HS256 and a shared secret from env. In production
-this would be replaced by SSO/OIDC against the bank's identity provider.
-"""
+"""Banker authentication: bcrypt password hashing + JWT bearer tokens."""
 from __future__ import annotations
 import os
 from datetime import datetime, timedelta, timezone
@@ -12,7 +8,6 @@ import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-from . import db
 
 JWT_SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
 JWT_ALGO = "HS256"
@@ -48,42 +43,35 @@ def decode_token(token: str) -> dict:
     return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
 
 
-def authenticate(email: str, password: str) -> Optional[dict]:
-    """Look up the banker by email, verify password, return safe profile dict."""
-    row = db.fetch_one(
-        "SELECT banker_id, email, name, title, location, avatar_color, password_hash "
-        "FROM bankers WHERE email = %s",
-        (email,),
-    )
-    if not row or not verify_password(password, row["password_hash"]):
-        return None
+def _safe_profile(b: dict) -> dict:
     return {
-        "banker_id": row["banker_id"],
-        "email": row["email"],
-        "name": row["name"],
-        "title": row["title"],
-        "location": row["location"],
-        "avatar_color": row["avatar_color"],
+        "banker_id":    b["banker_id"],
+        "email":        b["email"],
+        "name":         b["name"],
+        "title":        b.get("title"),
+        "location":     b.get("location"),
+        "avatar_color": b.get("avatar_color"),
     }
 
 
+def authenticate(email: str, password: str) -> Optional[dict]:
+    from .store import store
+    b = store.get_banker_by_email(email)
+    if not b or not verify_password(password, b["password_hash"]):
+        return None
+    return _safe_profile(b)
+
+
 def get_banker_by_id(banker_id: str) -> Optional[dict]:
-    row = db.fetch_one(
-        "SELECT banker_id, email, name, title, location, avatar_color "
-        "FROM bankers WHERE banker_id = %s",
-        (banker_id,),
-    )
-    return dict(row) if row else None
+    from .store import store
+    b = store.get_banker_by_id(banker_id)
+    return _safe_profile(b) if b else None
 
 
 def current_banker(
     request: Request,
     creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
 ) -> dict:
-    """FastAPI dependency: validate Bearer token and return banker profile.
-
-    Raises 401 on missing/invalid/expired token.
-    """
     if not creds or creds.scheme.lower() != "bearer":
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
     try:

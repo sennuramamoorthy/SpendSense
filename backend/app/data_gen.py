@@ -1,14 +1,19 @@
-"""Synthetic seed data: customers, transactions, Q&A, product catalog."""
+"""Synthetic seed data → one Excel workbook (`backend/data/spendsense_seed.xlsx`).
+
+Run directly to regenerate the seed file:
+    python -m app.data_gen
+"""
 from __future__ import annotations
-import json
 import random
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+from .excel_io import write_xlsx
 
 random.seed(42)
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-DATA_DIR.mkdir(exist_ok=True)
+XLSX_PATH = DATA_DIR / "spendsense_seed.xlsx"
 
 CATEGORIES = {
     "Travel": ["Delta Airlines", "Marriott", "Uber", "Airbnb"],
@@ -23,23 +28,18 @@ CATEGORIES = {
 
 
 def gen_transactions(customer_id: str, profile: str, months: int = 6) -> list[dict]:
-    """profile in {'young_aggressive', 'family_balanced', 'pre_retiree', 'hnw'}"""
     weights = {
         "young_aggressive": {"Travel": 0.25, "Dining": 0.25, "Entertainment": 0.15,
                              "Groceries": 0.1, "Luxury": 0.15, "Utilities": 0.05, "Healthcare": 0.05},
-        "family_balanced": {"Groceries": 0.25, "Education": 0.2, "Healthcare": 0.1,
-                            "Travel": 0.1, "Dining": 0.15, "Utilities": 0.1, "Entertainment": 0.1},
-        "pre_retiree":     {"Healthcare": 0.25, "Travel": 0.2, "Groceries": 0.2,
-                            "Dining": 0.15, "Utilities": 0.1, "Entertainment": 0.1},
-        "hnw":             {"Luxury": 0.3, "Travel": 0.25, "Dining": 0.2,
-                            "Groceries": 0.05, "Healthcare": 0.05, "Entertainment": 0.15},
+        "family_balanced":  {"Groceries": 0.25, "Education": 0.2, "Healthcare": 0.1,
+                             "Travel": 0.1, "Dining": 0.15, "Utilities": 0.1, "Entertainment": 0.1},
+        "pre_retiree":      {"Healthcare": 0.25, "Travel": 0.2, "Groceries": 0.2,
+                             "Dining": 0.15, "Utilities": 0.1, "Entertainment": 0.1},
+        "hnw":              {"Luxury": 0.3, "Travel": 0.25, "Dining": 0.2,
+                             "Groceries": 0.05, "Healthcare": 0.05, "Entertainment": 0.15},
     }[profile]
-    monthly_spend = {
-        "young_aggressive": 4500,
-        "family_balanced": 6800,
-        "pre_retiree": 5200,
-        "hnw": 22000,
-    }[profile]
+    monthly_spend = {"young_aggressive": 4500, "family_balanced": 6800,
+                     "pre_retiree": 5200, "hnw": 22000}[profile]
 
     txns = []
     today = date.today()
@@ -50,7 +50,6 @@ def gen_transactions(customer_id: str, profile: str, months: int = 6) -> list[di
             cat = random.choices(list(weights), weights=list(weights.values()))[0]
             merchant = random.choice(CATEGORIES[cat])
             d = month_start + timedelta(days=random.randint(0, 29))
-            # Amount is shaped by category
             base = monthly_spend / n
             amount = round(max(5, random.gauss(base, base * 0.6)), 2)
             txns.append({
@@ -98,18 +97,6 @@ QA_TEMPLATES = {
         ("q_liquidity", "How important is quick access to funds?", "Not very important", "liquidity_low"),
     ],
 }
-
-
-def gen_qa(customer_id: str, profile: str) -> dict:
-    items = QA_TEMPLATES[profile]
-    return {
-        "customer_id": customer_id,
-        "captured_at": date.today().isoformat() + "T10:00:00Z",
-        "responses": [
-            {"question_id": qid, "question": q, "answer": a, "tag": tag}
-            for qid, q, a, tag in items
-        ],
-    }
 
 
 CUSTOMERS = [
@@ -232,19 +219,16 @@ BANKERS = [
         "title": "Senior Investment Advisor",
         "location": "New York, NY",
         "avatar_color": "#1F5FE8",
-        "password": "demo1234",   # hashed by seed_db.py before insert
+        "password": "demo1234",
     },
 ]
 
 
 def gen_appointments(banker_id: str, customer_ids: list[str]) -> list[dict]:
-    """Generate today's, yesterday's, and tomorrow's appointments for the banker."""
-    from datetime import datetime, timezone, timedelta
-
     today = datetime.now(timezone.utc).date()
     items = []
+    appointment_id = 1
 
-    # Today's schedule (banker's working day)
     today_slots = [
         (9, 0,   60, customer_ids[0], "Annual Review",            "annual_review", "video",     None,                                        "Review portfolio performance YTD; discuss inflation hedge."),
         (10, 30, 30, customer_ids[4], "Goals Check-in",           "follow_up",     "phone",     None,                                        "Quick alignment on home down-payment timing."),
@@ -256,23 +240,23 @@ def gen_appointments(banker_id: str, customer_ids: list[str]) -> list[dict]:
     for h, m, dur, cust, title, typ, medium, loc, agenda in today_slots:
         ts = datetime(today.year, today.month, today.day, h, m, tzinfo=timezone.utc)
         items.append({
-            "banker_id": banker_id, "customer_id": cust, "title": title,
+            "appointment_id": appointment_id, "banker_id": banker_id, "customer_id": cust, "title": title,
             "scheduled_at": ts.isoformat(), "duration_min": dur,
             "type": typ, "medium": medium, "location": loc, "agenda": agenda,
-            "status": "scheduled",
+            "status": "scheduled", "notes": None,
         })
+        appointment_id += 1
 
-    # Yesterday — completed
     yesterday = today - timedelta(days=1)
     items.append({
-        "banker_id": banker_id, "customer_id": customer_ids[0],
-        "title": "Onboarding Review", "scheduled_at":
-            datetime(yesterday.year, yesterday.month, yesterday.day, 14, 0, tzinfo=timezone.utc).isoformat(),
+        "appointment_id": appointment_id, "banker_id": banker_id, "customer_id": customer_ids[0],
+        "title": "Onboarding Review",
+        "scheduled_at": datetime(yesterday.year, yesterday.month, yesterday.day, 14, 0, tzinfo=timezone.utc).isoformat(),
         "duration_min": 60, "type": "follow_up", "medium": "video", "location": None,
-        "agenda": "Confirmed risk profile + initial allocation.", "status": "completed",
+        "agenda": "Confirmed risk profile + initial allocation.", "status": "completed", "notes": None,
     })
+    appointment_id += 1
 
-    # Tomorrow — scheduled
     tomorrow = today + timedelta(days=1)
     for h, m, cust, title in [
         (9, 30,  customer_ids[1], "Tax-Loss Harvesting Discussion"),
@@ -281,47 +265,104 @@ def gen_appointments(banker_id: str, customer_ids: list[str]) -> list[dict]:
     ]:
         ts = datetime(tomorrow.year, tomorrow.month, tomorrow.day, h, m, tzinfo=timezone.utc)
         items.append({
-            "banker_id": banker_id, "customer_id": cust, "title": title,
+            "appointment_id": appointment_id, "banker_id": banker_id, "customer_id": cust, "title": title,
             "scheduled_at": ts.isoformat(), "duration_min": 45,
             "type": "follow_up" if cust else "internal",
             "medium": "video" if cust else "in_person",
             "location": None if cust else "HQ Training Room",
-            "agenda": None, "status": "scheduled",
+            "agenda": None, "status": "scheduled", "notes": None,
         })
+        appointment_id += 1
 
     return items
 
 
-def build_seed():
-    customers_out = []
-    txns_out = []
-    qa_out = []
+def build_seed() -> Path:
+    """Generate every sheet and write the workbook. Returns the file path."""
+    customers_out: list[dict] = []
+    holdings_out: list[dict] = []
+    txns_out: list[dict] = []
+    qa_out: list[dict] = []
+
     for c in CUSTOMERS:
         customers_out.append({
-            "customer_id": c["customer_id"], "name": c["name"], "age": c["age"],
-            "income_band": c["income_band"], "kyc_tier": 3 if c["profile"] == "hnw" else 2,
+            "customer_id":  c["customer_id"],
+            "name":         c["name"],
+            "age":          c["age"],
+            "income_band":  c["income_band"],
+            "kyc_tier":     3 if c["profile"] == "hnw" else 2,
             "jurisdiction": "US",
-            "segment": c.get("segment"), "aum": c.get("aum"),
-            "last_review": c.get("last_review"), "advisor": c.get("advisor"),
-            "occupation": c.get("occupation"), "city": c.get("city"),
-            "client_since": c.get("client_since"), "holdings": c.get("holdings", []),
+            "segment":      c.get("segment"),
+            "aum":          c.get("aum"),
+            "last_review":  c.get("last_review"),
+            "advisor":      c.get("advisor"),
+            "occupation":   c.get("occupation"),
+            "city":         c.get("city"),
+            "client_since": c.get("client_since"),
         })
+        for h in c.get("holdings", []):
+            holdings_out.append({
+                "customer_id": c["customer_id"],
+                "asset_class": h["asset_class"],
+                "value":       h["value"],
+                "label":       h.get("label"),
+            })
         txns_out.extend(gen_transactions(c["customer_id"], c["profile"]))
-        qa_out.append(gen_qa(c["customer_id"], c["profile"]))
+        qa = {
+            "customer_id": c["customer_id"],
+            "captured_at": date.today().isoformat() + "T10:00:00Z",
+            "responses": [
+                {"question_id": qid, "question": q, "answer": a, "tag": tag}
+                for qid, q, a, tag in QA_TEMPLATES[c["profile"]]
+            ],
+        }
+        for r in qa["responses"]:
+            qa_out.append({
+                "customer_id": qa["customer_id"],
+                "captured_at": qa["captured_at"],
+                "question_id": r["question_id"],
+                "question":    r["question"],
+                "answer":      r["answer"],
+                "tag":         r["tag"],
+            })
 
-    (DATA_DIR / "customers.json").write_text(json.dumps(customers_out, indent=2))
-    (DATA_DIR / "transactions.json").write_text(json.dumps(txns_out, indent=2))
-    (DATA_DIR / "qa.json").write_text(json.dumps(qa_out, indent=2))
-    (DATA_DIR / "products.json").write_text(json.dumps(PRODUCTS, indent=2))
-    (DATA_DIR / "bankers.json").write_text(json.dumps(BANKERS, indent=2))
+    products_out = [{
+        "product_id":       p["product_id"],
+        "name":             p["name"],
+        "type":             p["type"],
+        "asset_class":      p["asset_class"],
+        "risk_rating":      p["risk_rating"],
+        "return_min":       p["expected_return_band"][0],
+        "return_max":       p["expected_return_band"][1],
+        "lock_in_years":    p["lock_in_years"],
+        "min_ticket_size":  p["min_ticket_size"],
+        "tax_treatment":    p["tax_treatment"],
+        "target_persona":   p["target_persona"],
+        "regulatory_tags":  p["regulatory_tags"],
+        "description":      p["description"],
+    } for p in PRODUCTS]
 
     customer_ids = [c["customer_id"] for c in CUSTOMERS]
-    appts = gen_appointments(BANKERS[0]["banker_id"], customer_ids)
-    (DATA_DIR / "appointments.json").write_text(json.dumps(appts, indent=2))
+    appointments_out = gen_appointments(BANKERS[0]["banker_id"], customer_ids)
 
-    print(f"Wrote {len(customers_out)} customers, {len(txns_out)} txns, "
-          f"{len(qa_out)} Q&A sets, {len(PRODUCTS)} products, "
-          f"{len(BANKERS)} bankers, {len(appts)} appointments to {DATA_DIR}")
+    tables = {
+        "customers":     customers_out,
+        "holdings":      holdings_out,
+        "transactions":  txns_out,
+        "qa_responses":  qa_out,
+        "products":      products_out,
+        "bankers":       BANKERS,
+        "appointments":  appointments_out,
+    }
+    write_xlsx(XLSX_PATH, tables)
+    print(
+        f"Wrote {XLSX_PATH}: "
+        f"{len(customers_out)} customers, {len(holdings_out)} holdings, "
+        f"{len(txns_out)} txns, {len(qa_out)} qa rows, "
+        f"{len(products_out)} products, {len(BANKERS)} bankers, "
+        f"{len(appointments_out)} appointments"
+    )
+    return XLSX_PATH
 
 
 if __name__ == "__main__":

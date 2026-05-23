@@ -2,12 +2,11 @@
 from __future__ import annotations
 import os
 from collections import defaultdict
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import auth, db
+from . import auth
 from .auth import current_banker
 from .schemas import FeedbackRequest, LoginRequest, TokenResponse
 from .store import store
@@ -15,38 +14,7 @@ from .recommender import recommend, compute_spending_signals
 from .llm import LLMError
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # 1) Open Postgres pool
-    db.open_pool()
-    # 2) Apply schema (CREATE … IF NOT EXISTS — idempotent across restarts/upgrades)
-    try:
-        db.apply_schema()
-        print("[startup] schema applied")
-    except Exception as e:
-        print(f"[startup] schema apply failed: {e}")
-    # 3) Auto-seed on first boot
-    if os.getenv("AUTO_SEED", "true").lower() in ("1", "true", "yes"):
-        from . import seed_db
-        if seed_db.is_empty():
-            print("[startup] DB empty — seeding from JSON files…")
-            seed_db.run(reset=False)
-        else:
-            # Top-up any tables that exist but are empty (e.g. bankers added in upgrade)
-            need_topup = (
-                db.fetch_one("SELECT COUNT(*) AS n FROM bankers")["n"] == 0
-                or db.fetch_one("SELECT COUNT(*) AS n FROM appointments")["n"] == 0
-            )
-            if need_topup:
-                print("[startup] new tables empty — topping up seed data…")
-                seed_db.run(reset=False)
-            else:
-                print("[startup] DB already populated, skipping seed.")
-    yield
-    db.close_pool()
-
-
-app = FastAPI(title="SpendSense API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="SpendSense API", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -63,10 +31,10 @@ app.add_middleware(
 @app.get("/health")
 def health():
     return {
-        "status": "ok",
-        "customers": db.fetch_one("SELECT COUNT(*) AS n FROM customers")["n"],
-        "products":  db.fetch_one("SELECT COUNT(*) AS n FROM products")["n"],
-        "bankers":   db.fetch_one("SELECT COUNT(*) AS n FROM bankers")["n"],
+        "status":    "ok",
+        "customers": len(store.list_customers()),
+        "products":  len(store.get_products()),
+        "bankers":   len(store._bankers_by_id),
     }
 
 
